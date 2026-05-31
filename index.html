@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FotoAnálisis IA</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500&family=DM+Serif+Display&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0e0e0f; --surface: #1a1a1c; --card: #222225;
+    --border: rgba(255,255,255,0.08); --border2: rgba(255,255,255,0.15);
+    --text: #f0ede8; --muted: #888782; --accent: #d4a853; --accent-dim: rgba(212,168,83,0.12);
+    --good: #4caf72; --good-bg: rgba(76,175,114,0.1);
+    --warn: #e8a543; --warn-bg: rgba(232,165,67,0.1);
+    --bad: #e05c5c;  --bad-bg: rgba(224,92,92,0.1);
+  }
+  body { font-family: 'DM Sans', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+  header { padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; }
+  .logo { width: 34px; height: 34px; background: var(--accent); border-radius: 9px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .logo svg { width: 18px; height: 18px; }
+  header h1 { font-family: 'DM Serif Display', serif; font-size: 1.2rem; font-weight: 400; }
+  header .tag { margin-left: auto; font-size: 0.7rem; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+  main { max-width: 660px; margin: 0 auto; padding: 2rem 1.25rem 5rem; }
+
+  #drop-zone {
+    border: 1.5px dashed var(--border2); border-radius: 16px; padding: 3.5rem 2rem;
+    text-align: center; cursor: pointer; background: var(--surface);
+    transition: border-color .2s, background .2s;
+  }
+  #drop-zone:hover, #drop-zone.drag { border-color: var(--accent); background: var(--accent-dim); }
+  #drop-zone svg { width: 38px; height: 38px; stroke: var(--muted); margin-bottom: 14px; display: block; margin-left: auto; margin-right: auto; }
+  #drop-zone h2 { font-size: .95rem; font-weight: 500; margin-bottom: 5px; }
+  #drop-zone p { font-size: .78rem; color: var(--muted); }
+
+  #sec-preview, #sec-loading, #sec-results { display: none; }
+  #preview-img { width: 100%; max-height: 340px; object-fit: contain; border-radius: 12px; border: 1px solid var(--border); }
+  .row { display: flex; gap: 10px; margin-top: 12px; }
+
+  button {
+    font-family: 'DM Sans', sans-serif; font-size: .875rem; font-weight: 500;
+    border: 1px solid var(--border2); background: var(--surface); color: var(--text);
+    padding: 10px 18px; border-radius: 8px; cursor: pointer;
+    display: flex; align-items: center; gap: 7px;
+    transition: background .15s, transform .1s;
+  }
+  button:hover { background: var(--card); }
+  button:active { transform: scale(.97); }
+  button.pri { flex: 1; background: var(--accent); border-color: var(--accent); color: #0e0e0f; justify-content: center; }
+  button.pri:hover { background: #ddb55f; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+
+  #sec-loading { text-align: center; padding: 4rem 0; }
+  .spinner { width: 30px; height: 30px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .75s linear infinite; margin: 0 auto 14px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #load-msg { font-size: .875rem; color: var(--muted); }
+
+  .overall { display: flex; align-items: flex-end; gap: 1.25rem; padding: 1.25rem; background: var(--surface); border-radius: 14px; border: 1px solid var(--border); margin-bottom: 1.25rem; }
+  .big-score { font-family: 'DM Serif Display', serif; font-size: 3.75rem; line-height: 1; color: var(--accent); }
+  .big-denom { font-size: 1.1rem; color: var(--muted); }
+  #overall-text { font-size: .875rem; color: var(--muted); line-height: 1.6; flex: 1; }
+
+  .cards { display: flex; flex-direction: column; gap: 9px; margin-bottom: 1.25rem; }
+  .ccard { background: var(--card); border: 1px solid var(--border); border-radius: 11px; padding: .9rem 1.1rem; display: flex; flex-direction: column; gap: 9px; }
+  .chead { display: flex; align-items: center; justify-content: space-between; }
+  .cname { display: flex; align-items: center; gap: 7px; font-size: .875rem; font-weight: 500; }
+  .cname svg { width: 15px; height: 15px; stroke: var(--muted); flex-shrink: 0; }
+  .cmeta { display: flex; align-items: center; gap: 7px; }
+  .cscore { font-size: .78rem; color: var(--muted); }
+  .badge { font-size: .68rem; font-weight: 500; padding: 3px 9px; border-radius: 99px; letter-spacing: .02em; }
+  .bg { background: var(--good-bg); color: var(--good); }
+  .bw { background: var(--warn-bg); color: var(--warn); }
+  .bb { background: var(--bad-bg);  color: var(--bad); }
+  .bar { height: 4px; border-radius: 99px; background: var(--border); overflow: hidden; }
+  .barf { height: 100%; border-radius: 99px; transition: width .9s ease; }
+  .diag { font-size: .8rem; color: var(--text); line-height: 1.55; }
+  .tip { display: flex; gap: 7px; align-items: flex-start; background: var(--surface); border-radius: 7px; padding: 7px 10px; }
+  .tip-arrow { color: var(--accent); font-size: .8rem; flex-shrink: 0; margin-top: 1px; }
+  .tip p { font-size: .78rem; color: var(--muted); line-height: 1.55; }
+
+  .lesson { background: var(--accent-dim); border: 1px solid rgba(212,168,83,.2); border-radius: 11px; padding: 1rem 1.1rem; margin-bottom: 1.25rem; }
+  .lesson-lbl { font-size: .68rem; font-weight: 500; letter-spacing: .09em; text-transform: uppercase; color: var(--accent); margin-bottom: 7px; }
+  .lesson p { font-size: .85rem; color: var(--text); line-height: 1.6; }
+
+  #share-bar { position: fixed; bottom: 0; left: 0; right: 0; background: var(--surface); border-top: 1px solid var(--border); padding: .9rem 1.25rem; display: flex; align-items: center; gap: 12px; z-index: 99; }
+  #share-bar p { font-size: .78rem; color: var(--muted); flex: 1; line-height: 1.4; }
+  #share-bar strong { color: var(--text); display: block; margin-bottom: 2px; }
+  #qr-box { width: 52px; height: 52px; background: #fff; border-radius: 5px; padding: 3px; flex-shrink: 0; }
+  #qr-close { background: none; border: none; color: var(--muted); font-size: 1.1rem; cursor: pointer; padding: 4px; flex-shrink: 0; }
+
+  #err-box { display:none; background: var(--bad-bg); border: 1px solid var(--bad); border-radius: 10px; padding: .9rem 1.1rem; margin-top: 12px; font-size: .82rem; color: var(--bad); line-height: 1.55; }
+
+  @media(max-width:480px){ main{ padding: 1.25rem 1rem 5rem; } .big-score{ font-size:3rem; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 24 24" fill="#0e0e0f" xmlns="http://www.w3.org/2000/svg">
+      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+      <circle cx="12" cy="13" r="4" fill="#d4a853"/>
+    </svg>
+  </div>
+  <h1>FotoAnálisis</h1>
+  <span class="tag">IA Profesional</span>
+</header>
+
+<main>
+  <div id="drop-zone">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+      <circle cx="12" cy="13" r="4"/>
+    </svg>
+    <h2>Sube tu fotografía</h2>
+    <p>Toca para seleccionar · o arrastra aquí<br>JPG, PNG, WEBP</p>
+  </div>
+  <input type="file" id="file-input" accept="image/*" style="display:none">
+
+  <div id="sec-preview">
+    <img id="preview-img" alt="Vista previa">
+    <div id="err-box"></div>
+    <div class="row">
+      <button class="pri" id="btn-analyze">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        Analizar fotografía
+      </button>
+      <button id="btn-change">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.63"/></svg>
+        Cambiar
+      </button>
+    </div>
+  </div>
+
+  <div id="sec-loading">
+    <div class="spinner"></div>
+    <p id="load-msg">Analizando tu fotografía...</p>
+  </div>
+
+  <div id="sec-results">
+    <div class="overall">
+      <div><span class="big-score" id="r-score">—</span><span class="big-denom">/10</span></div>
+      <p id="overall-text"></p>
+    </div>
+    <div class="cards" id="r-cards"></div>
+    <div class="lesson"><div class="lesson-lbl">Lección del día</div><p id="r-lesson"></p></div>
+    <div class="row">
+      <button id="btn-new">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.63"/></svg>
+        Analizar otra foto
+      </button>
+    </div>
+  </div>
+</main>
+
+<div id="share-bar">
+  <div id="qr-box"></div>
+  <p><strong>Úsala en tu teléfono</strong>Escanea el QR para abrirla en tu celular y analizar fotos al instante.</p>
+  <button id="qr-close" title="Cerrar">✕</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+(function(){
+  var b64 = null, mime = 'image/jpeg';
+
+  var elDrop    = document.getElementById('drop-zone');
+  var elFile    = document.getElementById('file-input');
+  var elPrev    = document.getElementById('sec-preview');
+  var elImg     = document.getElementById('preview-img');
+  var elLoad    = document.getElementById('sec-loading');
+  var elLoadMsg = document.getElementById('load-msg');
+  var elRes     = document.getElementById('sec-results');
+  var elErr     = document.getElementById('err-box');
+  var elAnBtn   = document.getElementById('btn-analyze');
+  var elQrBox   = document.getElementById('qr-box');
+  var elShareBar= document.getElementById('share-bar');
+
+  // QR
+  try { new QRCode(elQrBox, { text: window.location.href, width:52, height:52, colorDark:'#000', colorLight:'#fff' }); } catch(e){}
+  if(/Mobi|Android/i.test(navigator.userAgent)) elShareBar.style.display='none';
+  document.getElementById('qr-close').addEventListener('click', function(){ elShareBar.style.display='none'; });
+
+  elDrop.addEventListener('click', function(){ elFile.click(); });
+  elDrop.addEventListener('dragover', function(e){ e.preventDefault(); elDrop.classList.add('drag'); });
+  elDrop.addEventListener('dragleave', function(){ elDrop.classList.remove('drag'); });
+  elDrop.addEventListener('drop', function(e){ e.preventDefault(); elDrop.classList.remove('drag'); if(e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); });
+  elFile.addEventListener('change', function(){ if(elFile.files[0]) load(elFile.files[0]); });
+  elAnBtn.addEventListener('click', analyze);
+  document.getElementById('btn-change').addEventListener('click', reset);
+  document.getElementById('btn-new').addEventListener('click', reset);
+
+  function show(s){
+    elDrop.style.display   = s==='drop'    ? 'block':'none';
+    elPrev.style.display   = s==='preview' ? 'block':'none';
+    elLoad.style.display   = s==='loading' ? 'block':'none';
+    elRes.style.display    = s==='results' ? 'block':'none';
+  }
+
+  function load(file){
+    var fr = new FileReader();
+    fr.onload = function(e){
+      var dataUrl = e.target.result;
+      var rawB64 = dataUrl.split(',')[1];
+      var approxBytes = rawB64.length * 0.75;
+      var MAX_BYTES = 4 * 1024 * 1024;
+
+      if(approxBytes <= MAX_BYTES){
+        mime = file.type || 'image/jpeg';
+        b64 = rawB64;
+        elImg.src = dataUrl;
+        elErr.style.display = 'none';
+        show('preview');
+        return;
+      }
+
+      // Compress via canvas
+      var img = new Image();
+      img.onload = function(){
+        var canvas = document.createElement('canvas');
+        var MAX_DIM = 2048;
+        var w = img.naturalWidth, h = img.naturalHeight;
+        if(w > MAX_DIM || h > MAX_DIM){
+          if(w > h){ h = Math.round(h * MAX_DIM / w); w = MAX_DIM; }
+          else      { w = Math.round(w * MAX_DIM / h); h = MAX_DIM; }
+        }
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        var quality = 0.85;
+        var compressed;
+        do {
+          compressed = canvas.toDataURL('image/jpeg', quality);
+          quality -= 0.1;
+        } while(compressed.split(',')[1].length * 0.75 > MAX_BYTES && quality > 0.2);
+        mime = 'image/jpeg';
+        b64 = compressed.split(',')[1];
+        elImg.src = compressed;
+        elErr.style.display = 'none';
+        show('preview');
+      };
+      img.src = dataUrl;
+    };
+    fr.readAsDataURL(file);
+  }
+
+  function reset(){
+    b64 = null; elFile.value='';
+    document.getElementById('r-cards').innerHTML='';
+    elErr.style.display='none';
+    show('drop');
+  }
+
+  function showErr(msg){
+    elErr.style.display='block';
+    elErr.textContent = msg;
+    show('preview');
+    elAnBtn.disabled=false;
+  }
+
+  var MSGS = ['Evaluando foco y nitidez...','Revisando composición...','Analizando luz y exposición...','Examinando perspectiva...','Preparando análisis profesional...'];
+
+  function analyze(){
+    if(!b64) return;
+    elErr.style.display='none';
+    elAnBtn.disabled=true;
+    show('loading');
+
+    var mi=0;
+    var tick = setInterval(function(){ mi=(mi+1)%MSGS.length; elLoadMsg.textContent=MSGS[mi]; }, 2000);
+
+    var SYS = [
+      'Eres un fotógrafo profesional. Analiza la fotografía adjunta.',
+      'Responde SOLO con un objeto JSON. Ningún texto antes ni después. Sin bloques de código.',
+      'El JSON debe tener exactamente esta forma (reemplaza los valores de ejemplo):',
+      '{"puntuacion_general":7,"resumen":"Descripción breve de la foto","criterios":[',
+      '{"nombre":"Foco y nitidez","puntuacion":7,"estado":"bien","diagnostico":"texto","consejo":"texto"},',
+      '{"nombre":"Composicion y encuadre","puntuacion":7,"estado":"advertencia","diagnostico":"texto","consejo":"texto"},',
+      '{"nombre":"Exposicion y luz","puntuacion":7,"estado":"bien","diagnostico":"texto","consejo":"texto"},',
+      '{"nombre":"Perspectiva y angulo","puntuacion":7,"estado":"bien","diagnostico":"texto","consejo":"texto"},',
+      '{"nombre":"Balance de blancos","puntuacion":7,"estado":"bien","diagnostico":"texto","consejo":"texto"},',
+      '{"nombre":"Horizonte","puntuacion":7,"estado":"bien","diagnostico":"texto","consejo":"texto"}',
+      '],"leccion":"Una enseñanza fotográfica basada en esta foto. 2 oraciones."}',
+      'estado solo puede ser: bien, advertencia, mal.'
+    ].join('\n');
+
+    fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 2048,
+        system: SYS,
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: mime, data: b64 } },
+            { type: 'text', text: 'Analiza esta foto y responde con el JSON.' }
+          ]
+        }]
+      })
+    })
+    .then(function(res){ return res.json(); })
+    .then(function(data){
+      clearInterval(tick);
+      elAnBtn.disabled=false;
+
+      // API-level error
+      if(data.error){
+        showErr('Error de la API: ' + data.error.message);
+        return;
+      }
+
+      // Truncated response
+      if(data.stop_reason === 'max_tokens'){
+        showErr('La respuesta fue cortada. Intenta con una imagen más pequeña (menos de 2MB).');
+        return;
+      }
+
+      var raw = '';
+      if(data.content && Array.isArray(data.content)){
+        data.content.forEach(function(block){ if(block.type==='text') raw += block.text; });
+      }
+
+      // Extract JSON — try direct parse first, then regex
+      var parsed = null;
+      var clean = raw.replace(/^```(?:json)?|```$/gm,'').trim();
+      try { parsed = JSON.parse(clean); } catch(e1){
+        var m = clean.match(/\{[\s\S]*\}/);
+        if(m){ try { parsed = JSON.parse(m[0]); } catch(e2){ parsed=null; } }
+      }
+
+      if(!parsed){
+        showErr('No se pudo leer la respuesta. Respuesta recibida: "' + raw.substring(0,120) + '..."');
+        return;
+      }
+
+      render(parsed);
+    })
+    .catch(function(err){
+      clearInterval(tick);
+      elAnBtn.disabled=false;
+      showErr('Error de conexión: ' + err.message);
+    });
+  }
+
+  var ICONS = [
+    '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
+    '<polyline points="6 2 6 8 2 8"/><polyline points="18 22 18 16 22 16"/><path d="M6 8H2v14h14v-4"/><path d="M18 16h4V2H8v4"/>',
+    '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>',
+    '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
+    '<circle cx="12" cy="12" r="10"/><path d="M8.56 2.75c4.37 6.03 6.02 9.42 8.03 17.72m2.54-15.38c-3.72 4.35-8.94 5.66-16.88 5.85"/>',
+    '<line x1="2" y1="20" x2="22" y2="4"/><path d="M7 13L4 16m6-3-3 3m9-9-3 3"/>'
+  ];
+
+  function bc(n){ return n>=8?'#4caf72':n>=5?'#e8a543':'#e05c5c'; }
+  function badge(e){ return e==='bien'?'bg':e==='advertencia'?'bw':'bb'; }
+  function blbl(e){ return e==='bien'?'Bien':e==='advertencia'?'Mejorable':'Atención'; }
+
+  function render(r){
+    document.getElementById('r-score').textContent = r.puntuacion_general;
+    document.getElementById('overall-text').textContent = r.resumen;
+    document.getElementById('r-lesson').textContent = r.leccion;
+
+    var wrap = document.getElementById('r-cards');
+    wrap.innerHTML='';
+    (r.criterios||[]).forEach(function(c,i){
+      var pct = (c.puntuacion/10)*100;
+      var div = document.createElement('div');
+      div.className='ccard';
+      div.innerHTML =
+        '<div class="chead">'+
+          '<div class="cname">'+
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(ICONS[i]||ICONS[0])+'</svg>'+
+            '<span>'+c.nombre+'</span>'+
+          '</div>'+
+          '<div class="cmeta">'+
+            '<span class="cscore">'+c.puntuacion+'/10</span>'+
+            '<span class="badge '+badge(c.estado)+'">'+blbl(c.estado)+'</span>'+
+          '</div>'+
+        '</div>'+
+        '<div class="bar"><div class="barf" style="width:'+pct+'%;background:'+bc(c.puntuacion)+'"></div></div>'+
+        '<p class="diag">'+c.diagnostico+'</p>'+
+        '<div class="tip"><span class="tip-arrow">→</span><p>'+c.consejo+'</p></div>';
+      wrap.appendChild(div);
+    });
+    show('results');
+  }
+})();
+</script>
+</body>
+</html>
